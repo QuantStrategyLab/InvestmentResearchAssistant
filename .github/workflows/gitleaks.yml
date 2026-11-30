@@ -1,6 +1,6 @@
 name: Secret scan
 
-# Caller copied from Pigbibi/PrGovernance templates/gitleaks.yml at 3d44e3d057681d5ae2730ad76af2f53b72d26767.
+# Caller copied from Pigbibi/PrGovernance templates/gitleaks.yml at 3fa5c60bad0631fa9ea6cefb0a52c911fdbdb542.
 # The job name is the required status check context; keep it as Gitleaks.
 # The scanner and its config come from the pinned governance action.
 
@@ -23,6 +23,6 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Scan added commits
-        uses: Pigbibi/PrGovernance/pr-governance@3d44e3d057681d5ae2730ad76af2f53b72d26767
+        uses: Pigbibi/PrGovernance/pr-governance@3fa5c60bad0631fa9ea6cefb0a52c911fdbdb542
         with:
           mode: scan
