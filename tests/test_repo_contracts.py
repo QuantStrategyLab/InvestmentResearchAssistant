@@ -98,7 +98,7 @@ class RepoContractTest(unittest.TestCase):
             required,
         )
         self.assertIn(
-            "3fa5c60bad0631fa9ea6cefb0a52c911fdbdb542",
+            "8c101340aa4c19e634b59ed146341ed8aee42238",
             (workflow_dir / "risk-gate.yml").read_text(encoding="utf-8"),
         )
         tests = (workflow_dir / "tests.yml").read_text(encoding="utf-8")
