@@ -17,6 +17,14 @@ ABSENCE_NOT_PROOF_MARKERS = (
 )
 
 MAX_SUPPORTED_AGE_DAYS = 14
+SOURCE_KIND_MAX_AGE_DAYS = {
+    "news": MAX_SUPPORTED_AGE_DAYS,
+    "social": MAX_SUPPORTED_AGE_DAYS,
+    "regulator": 90,
+    "filing": 100,
+    "transcript": 100,
+}
+COUNTER_DISPOSITIONS = frozenset({"unresolved", "addressed"})
 
 REQUIRED_FIELDS = (
     "as_of",
@@ -165,10 +173,21 @@ def validate_card(card: Any, now: datetime | None = None) -> list[str]:
                 "missing_data must say so"
             )
 
-    if state == "supported" and counter:
-        errors.append("counter_evidence contradicts a supported state")
-    if state == "contradicted" and not counter:
-        errors.append("contradicted state requires counter_evidence")
+    if state == "supported":
+        unresolved_counter = [
+            item for item in counter if item.get("disposition", "unresolved") != "addressed"
+        ]
+        if unresolved_counter:
+            errors.append("counter_evidence contradicts a supported state")
+        for index, item in enumerate(counter):
+            if item.get("disposition") == "addressed" and not item.get("note", "").strip():
+                errors.append(f"counter_evidence[{index}] addressed disposition requires a non-empty note")
+    if state == "contradicted":
+        unresolved_counter = [
+            item for item in counter if item.get("disposition", "unresolved") != "addressed"
+        ]
+        if not unresolved_counter:
+            errors.append("contradicted state requires counter_evidence")
 
     canonical = card.get("canonical_url")
     primary_urls = {item["url"] for item in primary}
@@ -181,7 +200,7 @@ def validate_card(card: Any, now: datetime | None = None) -> list[str]:
         errors.append("duplicate state requires canonical_url")
 
     if state == "supported":
-        _primary_freshness(primary_urls, times, as_of, errors)
+        _primary_freshness(primary, times, as_of, errors)
 
     for item in times:
         if as_of is not None and item["at"] > as_of and item["role"] == "retrieved":
@@ -273,17 +292,41 @@ def _evidence_list(value: Any, label: str, errors: list[str]) -> list[dict[str, 
     if not isinstance(value, list):
         errors.append(f"{label} must be a list")
         return []
+    allowed_keys = {"url", "note"}
+    if label == "primary_evidence":
+        allowed_keys.add("source_kind")
+    elif label == "counter_evidence":
+        allowed_keys.add("disposition")
     items: list[dict[str, str]] = []
     for index, item in enumerate(value):
         item_label = f"{label}[{index}]"
         if not isinstance(item, dict) or not _https_url(item.get("url")):
             errors.append(f"{item_label} requires an exact https URL")
             continue
+        unknown_keys = sorted(set(item) - allowed_keys)
+        if unknown_keys:
+            errors.append(f"unknown field: {item_label}.{unknown_keys[0]}")
+            continue
         note = item.get("note")
         if note is not None and not isinstance(note, str):
             errors.append(f"{item_label}.note must be a string")
             continue
-        items.append({"url": item["url"]})
+        entry: dict[str, str] = {"url": item["url"]}
+        if note is not None:
+            entry["note"] = note
+        if label == "primary_evidence" and "source_kind" in item:
+            kind = item["source_kind"]
+            if not isinstance(kind, str) or kind not in SOURCE_KIND_MAX_AGE_DAYS:
+                errors.append(f"{item_label}.source_kind is not a known source kind")
+                continue
+            entry["source_kind"] = kind
+        if label == "counter_evidence" and "disposition" in item:
+            disposition = item["disposition"]
+            if not isinstance(disposition, str) or disposition not in COUNTER_DISPOSITIONS:
+                errors.append(f"{item_label}.disposition must be unresolved or addressed")
+                continue
+            entry["disposition"] = disposition
+        items.append(entry)
     return items
 
 
@@ -319,12 +362,18 @@ def _affirms_verification(text: str) -> bool:
 
 
 def _primary_freshness(
-    primary_urls: set[str],
+    primary_items: list[dict[str, str]],
     times: list[dict[str, Any]],
     as_of: datetime | None,
     errors: list[str],
 ) -> None:
-    for url in sorted(primary_urls):
+    max_age_by_url: dict[str, int] = {}
+    for item in primary_items:
+        url = item["url"]
+        limit = SOURCE_KIND_MAX_AGE_DAYS.get(item.get("source_kind", "news"), MAX_SUPPORTED_AGE_DAYS)
+        max_age_by_url[url] = min(max_age_by_url[url], limit) if url in max_age_by_url else limit
+
+    for url in sorted(max_age_by_url):
         published = [
             item["at"]
             for item in times
@@ -343,8 +392,9 @@ def _primary_freshness(
             continue
         newest = max(published)
         age_days = (as_of.date() - newest.date()).days
-        if age_days > MAX_SUPPORTED_AGE_DAYS:
-            errors.append(f"published source is stale: {age_days} days before as_of")
+        max_age = max_age_by_url[url]
+        if age_days > max_age:
+            errors.append(f"published source is stale: {age_days} days before as_of (limit {max_age})")
         if newest > as_of:
             errors.append("published time is after as_of")
 
@@ -383,3 +433,38 @@ def _figures(value: Any, errors: list[str]) -> None:
         )
         if published and retrieved and published > retrieved:
             errors.append(f"{label} published_at is after retrieved_at")
+
+
+def main(argv: list[str] | None = None) -> int:
+    """Validate one or more JSON research card files from the command line."""
+    import argparse
+    import json
+    from pathlib import Path
+    import sys
+
+    parser = argparse.ArgumentParser(description="Validate InvestmentResearchAssistant research card JSON files.")
+    parser.add_argument("paths", nargs="+", help="One or more research card JSON file paths")
+    args = parser.parse_args(argv)
+
+    failed = False
+    for raw_path in args.paths:
+        path = Path(raw_path)
+        try:
+            payload = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
+            print(f"FAIL {path}: unable to parse JSON ({exc})", file=sys.stderr)
+            failed = True
+            continue
+        errors = validate_card(payload)
+        if errors:
+            print(f"FAIL {path}:", file=sys.stderr)
+            for error in errors:
+                print(f"  - {error}", file=sys.stderr)
+            failed = True
+        else:
+            print(f"OK {path}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
