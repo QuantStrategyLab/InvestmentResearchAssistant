@@ -45,7 +45,16 @@ X 上的互动不是资金流。没有取回的来源不能当成“没有新闻
 
 ## 测试边界
 
-`python3 -m unittest discover -s tests -v` 检查卡片契约、来源摘要、许可证和仓库文件。这些测试不访问网络，也不验证大模型是否听话。示例数字都是合成的，主机名是 `example.test`。
+`python3 -m unittest discover -s tests -v` 检查卡片契约、来源摘要、许可证和仓库文件。这些测试不访问网络，也不验证大模型是否听话。示例数字都是合成的，主机名是 `example.test` / `example.invalid`。
+
+## QAR 周报前三名输入适配
+
+`ira/qar_adapter.py` 可离线读取 QAR 周报前三名结构化 JSON（见 [examples/synthetic-qar-top3.json](examples/synthetic-qar-top3.json)），在 `execution_allowed` 固定为 `false` 的前提下生成通过 `ira.card.validate_card` 校验的 `abstain` 研究卡骨架，并附带 `fact-check` → `etf-analysis` → `catalyst-calendar` → `bear-case` → `adversarial-review` 核查清单：
+
+```bash
+python3 -m ira.qar_adapter examples/synthetic-qar-top3.json --cards-dir /tmp/ira-cards --output /tmp/ira-bundle.json
+python3 -m ira.card /tmp/ira-cards/*.card.json
+```
 
 ## 许可证
 
