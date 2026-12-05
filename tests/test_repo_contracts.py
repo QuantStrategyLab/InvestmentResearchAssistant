@@ -126,8 +126,8 @@ class RepoContractTest(unittest.TestCase):
         self.assertNotIn("pull_request_target", tests)
         for name in ("risk-gate.yml", "weekly-gitleaks.yml"):
             paused = _strip_yaml_comments((workflow_dir / name).read_text(encoding="utf-8"))
-            self.assertNotRegex(paused, r"(?m)^\s*schedule\s*:", name)
-            self.assertRegex(paused, r"(?m)^\s+workflow_dispatch\s*:", name)
+            self.assertNotRegex(paused, r"""(?:^|[\s{,])['"]?schedule['"]?\s*:""", name)
+            self.assertRegex(paused, r"""(?:^|[\s{,])['"]?workflow_dispatch['"]?\s*:""", name)
 
     def test_policy_carries_no_account_identity(self):
         policy = json.loads((ROOT / ".github" / "governance" / "policy.json").read_text())

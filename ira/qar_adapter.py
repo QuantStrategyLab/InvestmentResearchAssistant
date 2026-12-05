@@ -68,7 +68,10 @@ def _https_url(value: Any) -> bool:
     try:
         parsed = urlparse(value)
         hostname = parsed.hostname
+        _ = parsed.port
     except ValueError:
+        return False
+    if parsed.username is not None or parsed.password is not None:
         return False
     return parsed.scheme == "https" and bool(hostname)
 
@@ -303,13 +306,15 @@ def build_intake_card(
     if isinstance(review_days, bool) or not isinstance(review_days, int) or review_days < 0:
         raise QarAdapterError("review_days must be a non-negative integer")
 
-    as_of_date = date.fromisoformat(candidate["as_of"])
     as_of_utc = candidate["as_of_utc"]
+    as_of_dt = datetime.fromisoformat(as_of_utc.replace("Z", "+00:00"))
     if retrieved_at is not None:
         _, retrieved_at_utc = _parse_as_of(retrieved_at, "retrieved_at")
     else:
         retrieved_at_utc = as_of_utc
-    card_as_of_utc = max(as_of_utc, retrieved_at_utc)
+    retrieved_dt = datetime.fromisoformat(retrieved_at_utc.replace("Z", "+00:00"))
+    card_as_of_dt = max(as_of_dt, retrieved_dt)
+    card_as_of_utc = card_as_of_dt.isoformat().replace("+00:00", "Z")
     ticker = candidate["ticker"]
     exchange = candidate["exchange"]
     inst_id = candidate["instrument_id"]
@@ -317,7 +322,7 @@ def build_intake_card(
     reason = candidate["reason"]
     report_url = candidate["report_url"]
     try:
-        next_review = (as_of_date + timedelta(days=review_days)).isoformat()
+        next_review = (card_as_of_dt.date() + timedelta(days=review_days)).isoformat()
     except OverflowError as exc:
         raise QarAdapterError("next_review date out of supported range") from exc
 

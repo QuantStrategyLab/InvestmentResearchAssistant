@@ -231,9 +231,20 @@ class QarAdapterTest(unittest.TestCase):
                     ]
                 )
             )
-        for bad_url in ("https://:443/week", "https://["):
+        for bad_url in ("https://:443/week", "https://[", "https://user:pass@example.invalid/week", "https://example.invalid:99999/week"):
             with self.assertRaises(QarAdapterError):
                 adapt_qar_candidates(sample_payload(candidates=[sample_candidate(report_url=bad_url)]))
+        later = adapt_qar_candidates(
+            sample_payload(
+                as_of="2026-12-06T12:30:00Z",
+                candidates=[sample_candidate(as_of="2026-12-06T12:30:00Z")],
+            ),
+            retrieved_at="2026-12-08T12:30:00.500000Z",
+        )
+        later_card = later["items"][0]["research_card"]
+        self.assertEqual(later_card["as_of"], "2026-12-08T12:30:00.500000Z")
+        self.assertEqual(later_card["next_review"], "2026-12-15")
+        self.assertEqual(validate_card(later_card), [])
         with self.assertRaises(QarAdapterError):
             adapt_qar_candidates(
                 sample_payload(
