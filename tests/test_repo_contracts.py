@@ -66,7 +66,6 @@ class RepoContractTest(unittest.TestCase):
             {
                 "risk-gate.yml",
                 "pr-review-signal.yml",
-                "codex-nudge.yml",
                 "gitleaks.yml",
                 "required-gitleaks.yml",
                 "weekly-gitleaks.yml",
@@ -104,7 +103,7 @@ class RepoContractTest(unittest.TestCase):
         tests = (workflow_dir / "tests.yml").read_text(encoding="utf-8")
         self.assertIn("pull_request:", tests)
         self.assertNotIn("pull_request_target", tests)
-        for name in ("risk-gate.yml", "codex-nudge.yml", "weekly-gitleaks.yml"):
+        for name in ("risk-gate.yml", "weekly-gitleaks.yml"):
             paused = (workflow_dir / name).read_text(encoding="utf-8")
             self.assertNotIn("\nschedule:", f"\n{paused}", name)
             self.assertIn("workflow_dispatch:", paused, name)
