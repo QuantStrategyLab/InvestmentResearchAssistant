@@ -40,6 +40,8 @@ SKILL_WORKFLOW_ORDER = (
     "adversarial-review",
 )
 
+DEFAULT_ALLOWED_REPORT_HOSTS = frozenset({"quantstrategylab.github.io"})
+SYNTHETIC_REPORT_HOSTS = frozenset({"example.invalid", "example.test"})
 _FILENAME_SAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
@@ -62,18 +64,22 @@ def _check_forbidden_keys(value: Any, path: str = "$") -> None:
             _check_forbidden_keys(child, f"{path}[{index}]")
 
 
-def _https_url(value: Any) -> bool:
+def _https_url(
+    value: Any,
+    *,
+    allowed_hosts: frozenset[str] = DEFAULT_ALLOWED_REPORT_HOSTS,
+) -> bool:
     if not isinstance(value, str) or not value or any(ch.isspace() for ch in value):
         return False
     try:
         parsed = urlparse(value)
-        hostname = parsed.hostname
+        hostname = (parsed.hostname or "").lower()
         _ = parsed.port
     except ValueError:
         return False
     if parsed.username is not None or parsed.password is not None:
         return False
-    return parsed.scheme == "https" and bool(hostname)
+    return parsed.scheme == "https" and hostname in allowed_hosts
 
 
 def _parse_as_of(value: Any, label: str) -> tuple[date, str]:
@@ -181,16 +187,21 @@ def validate_qar_payload(payload: Any) -> tuple[str, list[dict[str, Any]], bool]
             raise QarAdapterError(f"{prefix}.reason must be a non-empty string")
         reason_norm = reason.strip()
 
-        report_url = raw["report_url"]
-        if not _https_url(report_url):
-            raise QarAdapterError(f"{prefix}.report_url must be an exact https URL")
-
         cand_synthetic = top_synthetic
         if "synthetic" in raw:
             if not isinstance(raw["synthetic"], bool):
                 raise QarAdapterError(f"{prefix}.synthetic must be a boolean when present")
             cand_synthetic = cand_synthetic or raw["synthetic"]
             any_synthetic = any_synthetic or raw["synthetic"]
+
+        effective_hosts = (
+            DEFAULT_ALLOWED_REPORT_HOSTS | SYNTHETIC_REPORT_HOSTS
+            if cand_synthetic
+            else DEFAULT_ALLOWED_REPORT_HOSTS
+        )
+        report_url = raw["report_url"]
+        if not _https_url(report_url, allowed_hosts=effective_hosts):
+            raise QarAdapterError(f"{prefix}.report_url must be an approved https QAR URL")
 
         normalized_candidates.append(
             {

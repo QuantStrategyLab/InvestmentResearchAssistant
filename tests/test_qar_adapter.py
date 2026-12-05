@@ -28,7 +28,7 @@ def sample_candidate(**overrides):
         "exchange": "ARCX",
         "rank": 1,
         "reason": "Synthetic TSMOM leader for unit tests.",
-        "report_url": "https://example.invalid/qar/weekly/2026-12-06#rank-1",
+        "report_url": "https://quantstrategylab.github.io/QuantAdvisorResearch/weekly/2026-12-06#rank-1",
     }
     base.update(overrides)
     return base
@@ -231,7 +231,14 @@ class QarAdapterTest(unittest.TestCase):
                     ]
                 )
             )
-        for bad_url in ("https://:443/week", "https://[", "https://user:pass@example.invalid/week", "https://example.invalid:99999/week"):
+        for bad_url in (
+            "https://:443/week",
+            "https://[",
+            "https://user:pass@quantstrategylab.github.io/week",
+            "https://quantstrategylab.github.io:99999/week",
+            "https://attacker.example/qar/week",
+            "https://example.invalid/qar/week",
+        ):
             with self.assertRaises(QarAdapterError):
                 adapt_qar_candidates(sample_payload(candidates=[sample_candidate(report_url=bad_url)]))
         later = adapt_qar_candidates(
