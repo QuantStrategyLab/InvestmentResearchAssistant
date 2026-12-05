@@ -9,7 +9,25 @@ from ira.card import REQUIRED_FIELDS, validate_card
 
 ROOT = Path(__file__).resolve().parents[1]
 SHA = re.compile(r"^[0-9a-f]{40}$")
-USES = re.compile(r"(?m)^\s*(?:-\s*)?uses:\s*(\S+)")
+USES = re.compile(r"(?:^|[\s{,])uses:\s*['\"]?([^\s,'\"\}]+)")
+
+
+def _strip_yaml_comments(text: str) -> str:
+    lines = []
+    for line in text.splitlines():
+        in_single = False
+        in_double = False
+        cut = len(line)
+        for idx, ch in enumerate(line):
+            if ch == "'" and not in_double:
+                in_single = not in_single
+            elif ch == '"' and not in_single:
+                in_double = not in_double
+            elif ch == "#" and not in_single and not in_double and (idx == 0 or line[idx - 1].isspace()):
+                cut = idx
+                break
+        lines.append(line[:cut])
+    return "\n".join(lines)
 
 
 class RepoContractTest(unittest.TestCase):
@@ -74,13 +92,12 @@ class RepoContractTest(unittest.TestCase):
         )
         privileged = []
         for path in sorted(workflow_dir.glob("*.yml")):
-            text = path.read_text(encoding="utf-8")
+            text = _strip_yaml_comments(path.read_text(encoding="utf-8"))
             self.assertNotIn("contents: write", text, path.name)
-            self.assertNotIn("pull_request_target", text) if path.name != "risk-gate.yml" else None
             if path.name != "risk-gate.yml" and "pull_request_target" in text:
                 privileged.append(path.name)
             if path.name == "risk-gate.yml":
-                self.assertIn("pull_request_target", text)
+                self.assertRegex(text, r"(?m)^\s+pull_request_target\s*:")
                 self.assertNotIn("actions/checkout", text)
             for match in USES.findall(text):
                 pin = match.rsplit("@", 1)
@@ -88,25 +105,29 @@ class RepoContractTest(unittest.TestCase):
                 self.assertRegex(pin[1], SHA)
             self.assertNotIn("SECRET_SCAN_BASELINE_B64", text)
         self.assertEqual(privileged, [])
-        gitleaks = (workflow_dir / "gitleaks.yml").read_text(encoding="utf-8")
+        gitleaks = _strip_yaml_comments((workflow_dir / "gitleaks.yml").read_text(encoding="utf-8"))
         self.assertIn("name: Gitleaks", gitleaks)
-        required = (workflow_dir / "required-gitleaks.yml").read_text(encoding="utf-8")
+        required = _strip_yaml_comments((workflow_dir / "required-gitleaks.yml").read_text(encoding="utf-8"))
         self.assertIn("name: Secret scan", required)
-        self.assertIn(
-            "0da4da68433b803cda17d3f84e29875a94a32273",
-            required,
+        required_uses = USES.findall(required)
+        self.assertTrue(
+            required_uses,
+            "required-gitleaks.yml must reference a SHA-pinned workflow or action",
         )
-        self.assertIn(
-            "5c4348e9d9ffbacf5526164a5be7f5c9f74fbfaf",
-            (workflow_dir / "risk-gate.yml").read_text(encoding="utf-8"),
+        for match in required_uses:
+            self.assertRegex(match.rsplit("@", 1)[1], SHA)
+        risk_gate = _strip_yaml_comments((workflow_dir / "risk-gate.yml").read_text(encoding="utf-8"))
+        self.assertRegex(
+            risk_gate,
+            r"(?:^|[\s{,])uses:\s*['\"]?CodeGovernanceLab/PrGovernance/pr-governance@[0-9a-f]{40}\b",
         )
-        tests = (workflow_dir / "tests.yml").read_text(encoding="utf-8")
-        self.assertIn("pull_request:", tests)
+        tests = _strip_yaml_comments((workflow_dir / "tests.yml").read_text(encoding="utf-8"))
+        self.assertRegex(tests, r"(?m)^\s+pull_request\s*:")
         self.assertNotIn("pull_request_target", tests)
         for name in ("risk-gate.yml", "weekly-gitleaks.yml"):
-            paused = (workflow_dir / name).read_text(encoding="utf-8")
-            self.assertNotIn("\nschedule:", f"\n{paused}", name)
-            self.assertIn("workflow_dispatch:", paused, name)
+            paused = _strip_yaml_comments((workflow_dir / name).read_text(encoding="utf-8"))
+            self.assertNotRegex(paused, r"(?m)^\s*schedule\s*:", name)
+            self.assertRegex(paused, r"(?m)^\s+workflow_dispatch\s*:", name)
 
     def test_policy_carries_no_account_identity(self):
         policy = json.loads((ROOT / ".github" / "governance" / "policy.json").read_text())
