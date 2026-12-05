@@ -52,11 +52,11 @@
     },
     "primary_evidence": {
       "type": "array",
-      "items": {"$ref": "#/$defs/evidence"}
+      "items": {"$ref": "#/$defs/primary_evidence"}
     },
     "counter_evidence": {
       "type": "array",
-      "items": {"$ref": "#/$defs/evidence"}
+      "items": {"$ref": "#/$defs/counter_evidence"}
     },
     "confidence_reason": {"type": "string", "minLength": 20},
     "missing_data": {"type": "array", "items": {"type": "string"}},
@@ -83,13 +83,24 @@
     "synthetic": {"const": true}
   },
   "$defs": {
-    "evidence": {
+    "primary_evidence": {
       "type": "object",
       "additionalProperties": false,
       "required": ["url"],
       "properties": {
         "url": {"type": "string"},
-        "note": {"type": "string"}
+        "note": {"type": "string"},
+        "source_kind": {"enum": ["news", "social", "regulator", "filing", "transcript"]}
+      }
+    },
+    "counter_evidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url"],
+      "properties": {
+        "url": {"type": "string"},
+        "note": {"type": "string"},
+        "disposition": {"enum": ["unresolved", "addressed"]}
       }
     }
   }
